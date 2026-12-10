@@ -118,10 +118,10 @@ bool infrared_scene_universal_on_event(void* context, SceneManagerEvent event) {
             scene_manager_next_scene(scene_manager, InfraredSceneUniversalAC);
             consumed = true;
         } else if (event.event == SubmenuIndexUniversalFireplace) {
-            scene_manager_next_scene(scene_manager, InfraredSceneUniversalFireplace)
+            scene_manager_next_scene(scene_manager, InfraredSceneUniversalFireplace);
             consumed = true;
         } else if (event.event == SubmenuIndexUniversalCamera) {
-            scene_manager_next_scene(scene_manager, InfraredSceneUniversalCamera)
+            scene_manager_next_scene(scene_manager, InfraredSceneUniversalCamera);
             consumed = true;
         }
         scene_manager_set_scene_state(scene_manager, InfraredSceneUniversal, event.event);
