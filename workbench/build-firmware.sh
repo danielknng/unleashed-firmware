@@ -356,16 +356,47 @@ link_all_apps() {
     echo "linked ${#LINKED[@]} own apps into applications_user"
 }
 
+# A resource path over the limit gets its filename truncated to fit, with a short
+# hash of the original path appended so names stay unique and stable across rebuilds.
+# Empty return means the directory path alone is too long, nothing to shorten.
+fit_rel() {
+    local dest="$1" rel="$2" dir base ext stem prefixlen budget hash
+    dir="$(dirname "$rel")"
+    [[ "$dir" == "." ]] && dir=""
+    base="$(basename "$rel")"
+    if [[ "$base" == *.* ]]; then ext=".${base##*.}"; stem="${base%.*}"; else ext=""; stem="$base"; fi
+    if [[ -n "$dir" ]]; then prefixlen=$((${#dest} + 2 + ${#dir})); else prefixlen=$((${#dest} + 1)); fi
+    budget=$((RESOURCE_NAME_MAX - prefixlen - ${#ext} - 5))
+    ((budget < 3)) && return 0
+    hash="$(printf '%s' "$rel" | cksum | awk '{printf "%04d", $1 % 10000}')"
+    stem="${stem:0:budget}"
+    [[ -n "$dir" ]] && echo "$dir/${stem}~${hash}${ext}" || echo "${stem}~${hash}${ext}"
+}
+
+stage_one() {
+    local src="$1" dest="$2" rel="$3" target="$4"
+    if ((${#dest} + 1 + ${#rel} > RESOURCE_NAME_MAX)); then
+        local fitted
+        fitted="$(fit_rel "$dest" "$rel")"
+        [[ -n "$fitted" ]] || return 1
+        mkdir -p "$target/$(dirname "$fitted")"
+        cp "$src" "$target/$fitted"
+        return 2
+    fi
+    mkdir -p "$target/$(dirname "$rel")"
+    cp "$src" "$target/$rel"
+    return 0
+}
+
 stage_sd_entry() {
     local src="$1" dest="$2" pattern="$3" exclude="$4"
     local target="$STAGING_DIR/$SD_APPID/resources/$dest"
     [[ -e "$src" ]] || die "SD_CONTENT source missing: $src"
     mkdir -p "$target"
     if [[ -f "$src" ]]; then
-        (( ${#dest} + 1 + ${#src##*/} > RESOURCE_NAME_MAX )) \
-            && die "SD_CONTENT path too long (>$RESOURCE_NAME_MAX): $dest/${src##*/}"
-        cp "$src" "$target/"
-        return
+        stage_one "$src" "$dest" "${src##*/}" "$target" \
+            || die "SD_CONTENT path too long and cannot shorten: $dest/${src##*/}"
+        return 0
     fi
     local prune=() dir
     if [[ -n "$exclude" ]]; then
@@ -375,17 +406,15 @@ stage_sd_entry() {
             prune+=(-path "./$dir" -prune -o)
         done
     fi
-    local f rel skipped=0
+    local f rel rc shortened=0 skipped=0
     while IFS= read -r -d '' f; do
         rel="${f#./}"
-        if (( ${#dest} + 1 + ${#rel} > RESOURCE_NAME_MAX )); then
-            skipped=$((skipped + 1))
-            continue
-        fi
-        mkdir -p "$target/$(dirname "$rel")"
-        cp "$src/$rel" "$target/$rel"
+        stage_one "$src/$rel" "$dest" "$rel" "$target" && rc=0 || rc=$?
+        ((rc == 2)) && shortened=$((shortened + 1))
+        ((rc == 1)) && skipped=$((skipped + 1))
     done < <(cd "$src" && find . "${prune[@]}" -type f -name "${pattern:-*}" -print0)
-    ((skipped)) && echo "  skipped $skipped file(s) under $dest over the $RESOURCE_NAME_MAX-char path limit"
+    ((shortened)) && echo "  shortened $shortened long name(s) under $dest to fit the $RESOURCE_NAME_MAX-char limit"
+    ((skipped)) && echo "  skipped $skipped file(s) under $dest (directory path alone over $RESOURCE_NAME_MAX chars)"
     return 0
 }
 
