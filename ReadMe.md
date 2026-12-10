@@ -3,7 +3,7 @@
 A custom build of Unleashed firmware for the Flipper Zero.
 
 Modified version of Unleashed, under GPL-3.0 (see [LICENSE](/LICENSE)). Not affiliated
-with Flipper Devices or the Unleashed team; their attribution is kept.
+with Flipper Devices or the Unleashed team.
 
 > [!WARNING]
 > Experimental, lawful use only. Upstream Unleashed caveats apply.
