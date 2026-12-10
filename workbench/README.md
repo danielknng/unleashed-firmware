@@ -64,13 +64,14 @@ Flags: `--packs none|base|all`, `--clean`, `--no-pull`.
 
 ## BadUSB
 
-`badusb.conf` holds secrets, is gitignored, and is used on local builds only:
+A local build fills secrets from `badusb.conf` when it exists,
+otherwise it ships the placeholders to edit on the device:
 
 ```sh
 cp workbench/badusb.conf.example workbench/badusb.conf   # then edit
 ```
 
-With no config, BadUSB is skipped. Config can be empty tho, so just copy it.
+`badusb.conf` holds secrets and is gitignored.
 
 ## Reproduce a release
 

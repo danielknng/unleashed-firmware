@@ -16,7 +16,8 @@ with Flipper Devices or the Unleashed team; their attribution is kept.
   category (`tv`, `audio`, `projectors`, `fans`, `leds`, `ac`) on each build.
 - **Flipper-IRDB on the SD card** under `infrared/IRDB/`, as per-device Saved Remotes
   with full button sets.
-- **BadUSB payloads** (Jakoby) with one shared config for webhook and tokens.
+- **BadUSB payloads** (Jakoby). A local build fills one shared config for webhook and
+  tokens, or ships editable placeholders when there is none.
 
 ## Install
 

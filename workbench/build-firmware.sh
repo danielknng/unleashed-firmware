@@ -29,11 +29,12 @@ SD_CONTENT=(
     "$WORKBENCH/data/Flipper-IRDB|infrared/IRDB|*.ir|_Converted_"
 )
 
-# Local builds only. Fills each payload's secrets from BADUSB_CONFIG; a missing
-# config or source just skips BadUSB. badusb.conf holds secrets and is gitignored.
+# Payloads always ship (never skipped). Local builds fill secrets from BADUSB_CONFIG
+# when it exists, otherwise ship the upstream placeholders to edit on the device.
 BADUSB_SOURCE="$WORKBENCH/data/Flipper-Zero-BadUSB/Payloads"
 BADUSB_DEST="badusb/Jakoby"
 BADUSB_CONFIG="$WORKBENCH/badusb.conf"
+BADUSB_PUBLIC="${BADUSB_PUBLIC:-0}"
 
 APPS_DIR="$WORKBENCH/apps"
 
@@ -455,35 +456,50 @@ read_badusb_config() {
 
 stage_badusb() {
     [[ -n "$BADUSB_SOURCE" && -d "$BADUSB_SOURCE" ]] || return 0
+    local fill=0
+    local -a CONFIG_KEYS=() CONFIG_VALS=()
     if ((public)); then
-        echo "badusb: skipped (public build does not bundle filled payloads)"
-        return 0
-    fi
-    if [[ ! -f "$BADUSB_CONFIG" ]]; then
-        echo "badusb: skipped (no $(basename "$BADUSB_CONFIG"); copy workbench/badusb.conf.example to enable)"
-        return 0
+        if ! ((BADUSB_PUBLIC)); then
+            echo "badusb: skipped (set BADUSB_PUBLIC=1 to ship placeholder payloads; mind the upstream license)"
+            return 0
+        fi
+    elif [[ -f "$BADUSB_CONFIG" ]]; then
+        read_badusb_config
+        fill=1
     fi
 
-    local -a CONFIG_KEYS=() CONFIG_VALS=()
-    read_badusb_config
-    local target="$STAGING_DIR/$SD_APPID/resources/$BADUSB_DEST" rel content i count=0
+    local target="$STAGING_DIR/$SD_APPID/resources/$BADUSB_DEST" rel dst content i count=0 skipped=0
     while IFS= read -r -d '' file; do
         rel="${file#"$BADUSB_SOURCE"/}"
         content="$(cat "$file")"
-        for i in "${!CONFIG_KEYS[@]}"; do
-            [[ -n "${CONFIG_VALS[i]}" ]] || continue
-            content="$(replace_var "$content" "${CONFIG_KEYS[i]}" "${CONFIG_VALS[i]}")"
-        done
-        mkdir -p "$target/$(dirname "$rel")"
-        printf '%s\n' "$content" >"$target/$rel"
+        if ((fill)); then
+            for i in "${!CONFIG_KEYS[@]}"; do
+                [[ -n "${CONFIG_VALS[i]}" ]] || continue
+                content="$(replace_var "$content" "${CONFIG_KEYS[i]}" "${CONFIG_VALS[i]}")"
+            done
+        fi
+        dst="$rel"
+        if ((${#BADUSB_DEST} + 1 + ${#rel} > RESOURCE_NAME_MAX)); then
+            dst="$(fit_rel "$BADUSB_DEST" "$rel")"
+            [[ -n "$dst" ]] || { skipped=$((skipped + 1)); continue; }
+        fi
+        mkdir -p "$target/$(dirname "$dst")"
+        printf '%s\n' "$content" >"$target/$dst"
         count=$((count + 1))
     done < <(find "$BADUSB_SOURCE" -type f -name '*.txt' -print0)
-    echo "staged $count badusb payloads (secrets filled from $(basename "$BADUSB_CONFIG"))"
+    ((skipped)) && echo "  skipped $skipped badusb payload(s) with a path over $RESOURCE_NAME_MAX chars"
+    if ((fill)); then
+        echo "staged $count badusb payloads (secrets filled from $(basename "$BADUSB_CONFIG"))"
+    else
+        echo "staged $count badusb payloads (placeholders, edit on device)"
+    fi
 }
 
 sd_content_enabled() {
     ((${#SD_CONTENT[@]})) && return 0
-    [[ -n "$BADUSB_SOURCE" ]] && ! ((public)) && return 0
+    [[ -n "$BADUSB_SOURCE" && -d "$BADUSB_SOURCE" ]] || return 1
+    ! ((public)) && return 0
+    ((BADUSB_PUBLIC)) && return 0
     return 1
 }
 
