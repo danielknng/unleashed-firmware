@@ -9,11 +9,19 @@ FW_NAME="${FW_NAME:-knng}"
 PATCH_REMOTE="${PATCH_REMOTE:-https://github.com/danielknng/unleashed-firmware.git}"
 PATCH_BRANCH="${PATCH_BRANCH:-custom}"
 FORK_SCRIPT_PATH="workbench/build-firmware.sh"
+FORK_MERGE_PATH="workbench/merge-ir-assets.py"
 
-# "source|destination on SD|pattern"; source is a folder (pattern applied, recursive) or a single file.
+# Appends IRDB codes into the universal remote assets, in the firmware tree, on
+# every build; the tree is reverted afterwards. Empty to disable.
+MERGE_IRDB="$FLIPPER_ROOT/data/Flipper-IRDB"
+MERGE_INCLUDE_RAW=0
+FW_ASSETS_REL="applications/main/infrared/resources/infrared/assets"
+
+# "source|destination on SD|pattern|excluded dirs"; source is a folder (pattern
+# applied recursively, listed dirs pruned) or a single file. excluded dirs is
+# optional, colon-separated, relative to source.
 SD_CONTENT=(
-    "$FLIPPER_ROOT/data/Flipper-IRDB/TVs/Sony|infrared/IRDB/TVs/Sony|*.ir"
-    "$FLIPPER_ROOT/data/Flipper-IRDB/TVs/LG|infrared/IRDB/TVs/LG|*.ir"
+    "$FLIPPER_ROOT/data/Flipper-IRDB|infrared/IRDB|*.ir|_Converted_"
 )
 
 # Local builds only: fills each payload's secrets from BADUSB_CONFIG. Empty to disable.
@@ -191,9 +199,33 @@ require_public_app() {
     APP_SOURCES+=("$name $url $head")
 }
 
+merge_script() {
+    echo "$(dirname "${BASH_SOURCE[0]}")/merge-ir-assets.py"
+}
+
+require_file_in_fork() {
+    local local_file="$1" fork_path="$2"
+    fw_git show "HEAD:$fork_path" 2>/dev/null | cmp -s - "$local_file" \
+        || die "commit this exact file to $PATCH_BRANCH as $fork_path and push it, or use --local"
+}
+
 require_script_in_fork() {
-    fw_git show "HEAD:$FORK_SCRIPT_PATH" 2>/dev/null | cmp -s - "${BASH_SOURCE[0]}" \
-        || die "commit this exact script to $PATCH_BRANCH as $FORK_SCRIPT_PATH and push it, or use --local"
+    require_file_in_fork "${BASH_SOURCE[0]}" "$FORK_SCRIPT_PATH"
+    [[ -z "$MERGE_IRDB" ]] || require_file_in_fork "$(merge_script)" "$FORK_MERGE_PATH"
+}
+
+merge_assets() {
+    [[ -n "$MERGE_IRDB" ]] || return 0
+    [[ -d "$MERGE_IRDB" ]] || die "MERGE_IRDB not found: $MERGE_IRDB"
+    local raw=()
+    ((MERGE_INCLUDE_RAW)) && raw=(--include-raw)
+    python3 -I "$(merge_script)" --assets "$FW_DIR/$FW_ASSETS_REL" --irdb "$MERGE_IRDB" "${raw[@]}"
+}
+
+revert_assets() {
+    [[ -n "$MERGE_IRDB" ]] || return 0
+    fw_git checkout -q -- "$FW_ASSETS_REL" 2>/dev/null || true
+    fw_git clean -fdq -- "$FW_ASSETS_REL" 2>/dev/null || true
 }
 
 check_public_apps() {
@@ -247,7 +279,7 @@ link_all_apps() {
 }
 
 stage_sd_entry() {
-    local src="$1" dest="$2" pattern="$3"
+    local src="$1" dest="$2" pattern="$3" exclude="$4"
     local target="$STAGING_DIR/$SD_APPID/resources/$dest"
     [[ -e "$src" ]] || die "SD_CONTENT source missing: $src"
     mkdir -p "$target"
@@ -255,7 +287,16 @@ stage_sd_entry() {
         cp "$src" "$target/"
         return
     fi
-    (cd "$src" && find . -type f -name "${pattern:-*}" -exec cp --parents -t "$target" {} +)
+    local prune=() dir
+    if [[ -n "$exclude" ]]; then
+        local -a ex
+        IFS=':' read -ra ex <<<"$exclude"
+        for dir in "${ex[@]}"; do
+            prune+=(-path "./$dir" -prune -o)
+        done
+    fi
+    (cd "$src" && find . "${prune[@]}" -type f -name "${pattern:-*}" -print0 \
+        | xargs -0 cp --parents -t "$target")
 }
 
 # Literal match so a webhook URL with any characters substitutes cleanly.
@@ -323,10 +364,10 @@ stage_sd_content() {
     fi
 
     rm -rf "${STAGING_DIR:?}/$SD_APPID"
-    local entry src dest pattern
+    local entry src dest pattern exclude
     for entry in ${SD_CONTENT[@]+"${SD_CONTENT[@]}"}; do
-        IFS='|' read -r src dest pattern <<<"$entry"
-        stage_sd_entry "$src" "$dest" "$pattern"
+        IFS='|' read -r src dest pattern exclude <<<"$entry"
+        stage_sd_entry "$src" "$dest" "$pattern" "$exclude"
     done
     stage_badusb
 
@@ -361,6 +402,7 @@ unlink_apps() {
 cleanup() {
     unlink_apps
     remove_local_options
+    revert_assets
 }
 
 upstream_release_number() {
@@ -397,7 +439,7 @@ run_fbt() {
     if ((clean)); then
         rm -rf "$FW_DIR/build" "$FW_DIR/dist"
     fi
-    (cd "$FW_DIR" && DIST_SUFFIX="$version" WORKFLOW_BRANCH_OR_TAG="$version" \
+    (cd "$FW_DIR" && DIST_SUFFIX="$version" WORKFLOW_BRANCH_OR_TAG="$version" FORCE_NO_DIRTY=1 \
         ./fbt -j "$(nproc)" COMPACT=1 DEBUG=0 updater_package)
 }
 
@@ -427,6 +469,9 @@ write_sources_file() {
         echo "Based on:        $FW_REPO $(fw_git describe --tags --abbrev=0 --match "$FW_RELEASE_TAGS" HEAD)"
         if [[ "$packs" != none ]]; then
             echo "App packs:       $(git_origin_url "$PLUGINS_DIR") $(git -C "$PLUGINS_DIR" rev-parse HEAD) ($(pack_dirs | paste -sd, -))"
+        fi
+        if [[ -n "$MERGE_IRDB" ]]; then
+            echo "Merged IRDB:     $(git_origin_url "$MERGE_IRDB") $(git -C "$MERGE_IRDB" rev-parse HEAD) (via $FORK_MERGE_PATH)"
         fi
         for app in ${APP_SOURCES[@]+"${APP_SOURCES[@]}"}; do
             echo "App:             $app"
@@ -477,6 +522,7 @@ main() {
     remove_stale_links
     link_all_apps
     stage_sd_content
+    merge_assets
 
     local version
     version="$(build_version)"
