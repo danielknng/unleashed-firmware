@@ -3,7 +3,11 @@
 # Usage: build-firmware.sh [--dev] [--local] [--no-pull] [--packs none|base|all] [--clean]
 set -euo pipefail
 
-FLIPPER_ROOT="${FLIPPER_ROOT:-$HOME/flipper}"
+# Paths derive from this script's own location inside the fork, so the build is
+# self-contained: clone the fork --recursive and run workbench/build-firmware.sh.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FW_DIR="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+WORKBENCH="$FW_DIR/workbench"
 
 FW_NAME="${FW_NAME:-koi}"
 PATCH_REMOTE="${PATCH_REMOTE:-https://github.com/danielknng/unleashed-firmware.git}"
@@ -11,9 +15,10 @@ PATCH_BRANCH="${PATCH_BRANCH:-custom}"
 FORK_SCRIPT_PATH="workbench/build-firmware.sh"
 FORK_MERGE_PATH="workbench/merge-ir-assets.py"
 
-# Appends IRDB codes into the universal remote assets, in the firmware tree, on
-# every build; the tree is reverted afterwards. Empty to disable.
-MERGE_IRDB="$FLIPPER_ROOT/data/Flipper-IRDB"
+# Build inputs are vendored as submodules under workbench/, so a recursive clone
+# brings them at pinned commits. IRDB codes are merged into the universal assets on
+# every build and the tree is reverted afterwards. Empty MERGE_IRDB disables it.
+MERGE_IRDB="$WORKBENCH/data/Flipper-IRDB"
 MERGE_INCLUDE_RAW=0
 FW_ASSETS_REL="applications/main/infrared/resources/infrared/assets"
 
@@ -21,23 +26,25 @@ FW_ASSETS_REL="applications/main/infrared/resources/infrared/assets"
 # applied recursively, listed dirs pruned) or a single file. excluded dirs is
 # optional, colon-separated, relative to source.
 SD_CONTENT=(
-    "$FLIPPER_ROOT/data/Flipper-IRDB|infrared/IRDB|*.ir|_Converted_"
+    "$WORKBENCH/data/Flipper-IRDB|infrared/IRDB|*.ir|_Converted_"
 )
 
-# Local builds only: fills each payload's secrets from BADUSB_CONFIG. Empty to disable.
-BADUSB_SOURCE="$FLIPPER_ROOT/data/Flipper-Zero-BadUSB/Payloads"
+# Local builds only. Fills each payload's secrets from BADUSB_CONFIG; a missing
+# config or source just skips BadUSB. badusb.conf holds secrets and is gitignored.
+BADUSB_SOURCE="$WORKBENCH/data/Flipper-Zero-BadUSB/Payloads"
 BADUSB_DEST="badusb/Jakoby"
-BADUSB_CONFIG="$FLIPPER_ROOT/badusb.conf"
+BADUSB_CONFIG="$WORKBENCH/badusb.conf"
 
-APPS_DIR="$FLIPPER_ROOT/apps"
-OS_DIR="$FLIPPER_ROOT/os"
-FW_DIR="$OS_DIR/unleashed-firmware"
-PLUGINS_DIR="$OS_DIR/all-the-plugins"
-BUILDS_DIR="$OS_DIR/builds"
-STAGING_DIR="$OS_DIR/.staging"
+APPS_DIR="$WORKBENCH/apps"
+
+# Transient build dirs, gitignored under workbench/.out.
+OUT_DIR="$WORKBENCH/.out"
+PLUGINS_DIR="$OUT_DIR/all-the-plugins"
+BUILDS_DIR="$OUT_DIR/builds"
+STAGING_DIR="$OUT_DIR/.staging"
 
 # Mirrors the firmware's RESOURCE_ENTRY_NAME_MAX_LENGTH; resources with a longer
-# SD-relative path fail packaging, so over-long SD files are skipped.
+# SD-relative path fail packaging, so over-long SD files are shortened.
 RESOURCE_NAME_MAX=100
 
 FW_REPO="https://github.com/DarkFlippers/unleashed-firmware.git"
@@ -172,10 +179,13 @@ revert_pack() {
     fw_git clean -fdq -- "$FW_APPS_RES_REL" 2>/dev/null || true
 }
 
-clone_firmware() {
-    if [[ ! -d "$FW_DIR/.git" ]]; then
-        git clone --recursive --branch "$FW_DEV_BRANCH" "$FW_REPO" "$FW_DIR"
-    fi
+ensure_fw() {
+    [[ -n "$FW_DIR" && -x "$FW_DIR/fbt" ]] \
+        || die "run this from workbench/ inside the firmware fork (git clone --recursive first)"
+}
+
+ensure_submodules() {
+    fw_git submodule update --init --recursive
 }
 
 # Published source must match the binary, so an unclean tree is a hard stop.
@@ -253,7 +263,6 @@ update_firmware() {
         require_pushed
         rebase_patches "$base"
     fi
-    fw_git submodule update --init --recursive
 }
 
 git_origin_url() {
@@ -445,12 +454,15 @@ read_badusb_config() {
 }
 
 stage_badusb() {
-    [[ -n "$BADUSB_SOURCE" ]] || return 0
+    [[ -n "$BADUSB_SOURCE" && -d "$BADUSB_SOURCE" ]] || return 0
     if ((public)); then
         echo "badusb: skipped (public build does not bundle filled payloads)"
         return 0
     fi
-    [[ -d "$BADUSB_SOURCE" ]] || die "BADUSB_SOURCE not found: $BADUSB_SOURCE"
+    if [[ ! -f "$BADUSB_CONFIG" ]]; then
+        echo "badusb: skipped (no $(basename "$BADUSB_CONFIG"); copy workbench/badusb.conf.example to enable)"
+        return 0
+    fi
 
     local -a CONFIG_KEYS=() CONFIG_VALS=()
     read_badusb_config
@@ -624,15 +636,16 @@ collect_output() {
 
 main() {
     parse_args "$@"
-    mkdir -p "$APPS_DIR" "$OS_DIR" "$BUILDS_DIR" "$STAGING_DIR"
+    ensure_fw
+    mkdir -p "$PLUGINS_DIR" "$BUILDS_DIR" "$STAGING_DIR"
 
-    clone_firmware
     require_pristine
     if ((pull)); then
         update_firmware
     elif [[ -n "$PATCH_REMOTE" ]]; then
         configure_patch_remote
     fi
+    ensure_submodules
     if ((public)); then
         require_script_in_fork
         check_public_apps
