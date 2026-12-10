@@ -36,3 +36,12 @@
 	path = applications/main/subghz_remote
 	url = https://github.com/DarkFlippers/SubGHz_Remote.git
 	branch = ufw_main_app
+[submodule "workbench/apps/coiltap"]
+	path = workbench/apps/coiltap
+	url = https://github.com/danielknng/coiltap.git
+[submodule "workbench/data/Flipper-IRDB"]
+	path = workbench/data/Flipper-IRDB
+	url = https://github.com/UberGuidoZ/Flipper-IRDB.git
+[submodule "workbench/data/Flipper-Zero-BadUSB"]
+	path = workbench/data/Flipper-Zero-BadUSB
+	url = https://github.com/I-Am-Jakoby/Flipper-Zero-BadUSB.git

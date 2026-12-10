@@ -1,0 +1,7 @@
+# dc = Discord webhook URL. Payloads that exfiltrate (WifiGrabber, IP-Grabber, Credz-Plz, VoiceLogger, ...) POST their output here.
+# db = Dropbox access token, the alternative exfil target for the same payloads. Leave empty if you only use Discord.
+# wav = URL to a .wav file for the Play-WAV payload; it downloads and plays that clip on the target.
+
+dc=
+db=
+wav=
