@@ -31,7 +31,7 @@ PLAYBACK = {"play": "Play", "pause": "Pause"}
 TV_ALIASES = {**POWER, **MUTE, **VOLUME, **CHANNEL}
 
 CATEGORIES = {
-    "tv.ir": {"sources": ["TVs", "Monitors", "Digital_Signs", "Touchscreen_Displays"], "aliases": TV_ALIASES},
+    "tv.ir": {"sources": ["TVs", "Digital_Signs"], "aliases": TV_ALIASES},
     "audio.ir": {
         "sources": ["Audio_and_Video_Receivers", "SoundBars", "Speakers", "Streaming_Devices",
                     "Blu-Ray", "DVD_Players", "CD_Players", "Multimedia", "MiniDisc"],
