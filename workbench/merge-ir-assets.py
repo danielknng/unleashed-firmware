@@ -11,9 +11,14 @@ import argparse
 import re
 from pathlib import Path
 
-KNOWN_PROTOCOLS = {
-    "NEC", "NECext", "NEC42", "Samsung32", "RC5", "RC5X", "RC6",
-    "SIRC", "SIRC15", "SIRC20", "Kaseikyo", "RCA", "Pioneer",
+# (address_length, command_length) in bits, from the firmware's protocol variants.
+# The firmware rejects a parsed signal whose address or command overflows these, and
+# one rejected signal aborts the whole universal category, so match it exactly here.
+PROTOCOL_BITS = {
+    "NEC": (8, 8), "NECext": (16, 16), "NEC42": (13, 8), "NEC42ext": (26, 16),
+    "Samsung32": (8, 8), "RC5": (5, 6), "RC5X": (5, 7), "RC6": (8, 8),
+    "SIRC": (5, 7), "SIRC15": (8, 7), "SIRC20": (13, 7),
+    "Kaseikyo": (26, 10), "RCA": (4, 8), "Pioneer": (8, 8),
 }
 
 POWER = {"power": "Power", "pwr": "Power"}
@@ -57,11 +62,27 @@ CATEGORIES = {
                     "red": "Red", "green": "Green", "blue": "Blue", "white": "White"},
     },
     "ac.ir": {"sources": ["ACs"], "aliases": {"off": "Off", "power_off": "Off"}},
-    # New category: no upstream base, generated for a patched-in Monitors scene.
+    # New categories below: no upstream base, generated for patched-in scenes.
     "monitors.ir": {
         "sources": ["Monitors", "Touchscreen_Displays", "Digital_Signs"],
         "aliases": {**POWER, **MUTE, **VOLUME,
                     "source": "Source", "input": "Source", "menu": "Menu"},
+    },
+    "fireplaces.ir": {
+        "sources": ["Fireplaces"],
+        "aliases": {**POWER, "on_off": "Power", "power_on_off": "Power",
+                    "power_on": "Power", "power_off": "Power",
+                    "timer": "Timer",
+                    "temp_up": "Temp_up", "temp+": "Temp_up", "tempature_up": "Temp_up",
+                    "temp_down": "Temp_dn", "temp-": "Temp_dn", "temp_dwn": "Temp_dn",
+                    "tempature_down": "Temp_dn",
+                    "flame": "Flame", "fire": "Flame"},
+    },
+    "cameras.ir": {
+        "sources": ["Cameras"],
+        "aliases": {"shutter": "Shutter", "shoot": "Shutter", "capture": "Shutter",
+                    "zoom_+_slow": "Zoom_in", "zoom_+_fast": "Zoom_in", "zoom+": "Zoom_in", "zoom_in": "Zoom_in",
+                    "zoom_-_slow": "Zoom_out", "zoom_-_fast": "Zoom_out", "zoom-": "Zoom_out", "zoom_out": "Zoom_out"},
     },
 }
 
@@ -114,6 +135,27 @@ def alias_key(name):
     return re.sub(r"\s+", "_", name.strip().lower())
 
 
+def le_value(hex_bytes):
+    value = 0
+    for i, byte in enumerate(hex_bytes.split()[:4]):
+        value |= int(byte, 16) << (8 * i)
+    return value
+
+
+# Mirrors the firmware's is_valid: known protocol, and address/command within the
+# protocol's bit width. A signal that fails this bricks its whole universal category.
+def parsed_in_range(signal):
+    bits = PROTOCOL_BITS.get(signal.fields["protocol"])
+    if bits is None:
+        return False
+    address_bits, command_bits = bits
+    try:
+        return not (le_value(signal.fields["address"]) >> address_bits
+                    or le_value(signal.fields["command"]) >> command_bits)
+    except ValueError:
+        return False
+
+
 def collect(irdb, config, known, include_raw):
     aliases, added = config["aliases"], []
     for folder in config["sources"]:
@@ -127,7 +169,7 @@ def collect(irdb, config, known, include_raw):
                     continue
                 if signal.kind == "raw" and not include_raw:
                     continue
-                if signal.kind == "parsed" and signal.fields["protocol"] not in KNOWN_PROTOCOLS:
+                if signal.kind == "parsed" and not parsed_in_range(signal):
                     continue
                 if signal.key() in known:
                     continue
