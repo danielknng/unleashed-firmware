@@ -31,7 +31,7 @@ PLAYBACK = {"play": "Play", "pause": "Pause"}
 TV_ALIASES = {**POWER, **MUTE, **VOLUME, **CHANNEL}
 
 CATEGORIES = {
-    "tv.ir": {"sources": ["TVs", "Digital_Signs"], "aliases": TV_ALIASES},
+    "tv.ir": {"sources": ["TVs"], "aliases": TV_ALIASES},
     "audio.ir": {
         "sources": ["Audio_and_Video_Receivers", "SoundBars", "Speakers", "Streaming_Devices",
                     "Blu-Ray", "DVD_Players", "CD_Players", "Multimedia", "MiniDisc"],
@@ -59,7 +59,7 @@ CATEGORIES = {
     "ac.ir": {"sources": ["ACs"], "aliases": {"off": "Off", "power_off": "Off"}},
     # New category: no upstream base, generated for a patched-in Monitors scene.
     "monitors.ir": {
-        "sources": ["Monitors", "Touchscreen_Displays"],
+        "sources": ["Monitors", "Touchscreen_Displays", "Digital_Signs"],
         "aliases": {**POWER, **MUTE, **VOLUME,
                     "source": "Source", "input": "Source", "menu": "Menu"},
     },
