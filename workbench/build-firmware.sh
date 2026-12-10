@@ -144,6 +144,7 @@ pack_sets() {
 # the SD card's apps folder; untracked, so the tree stays pristine for require_pristine.
 fetch_pack() {
     [[ "$packs" == none ]] && return 0
+    resolve_python
     resolve_pack_tag
     mkdir -p "$PLUGINS_DIR" "$FW_DIR/$FW_APPS_RES_REL"
     local set zip url tmp artifacts
@@ -152,7 +153,7 @@ fetch_pack() {
         url="https://github.com/$PACK_REPO/releases/download/$PACK_TAG/all-the-apps-$set.zip"
         [[ -f "$zip" ]] || curl -fL --retry 3 -o "$zip" "$url" || die "pack download failed: $url"
         tmp="$(mktemp -d)"
-        unzip -q "$zip" -d "$tmp"
+        "$PYTHON" -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$zip" "$tmp"
         artifacts="$(find "$tmp" -type d -name "artifacts-$set" | head -1)"
         [[ -n "$artifacts" ]] || die "no artifacts-$set in $zip"
         cp -r "$artifacts/." "$FW_DIR/$FW_APPS_RES_REL/"
