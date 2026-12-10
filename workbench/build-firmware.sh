@@ -151,6 +151,7 @@ fetch_pack() {
     resolve_python
     resolve_pack_tag
     mkdir -p "$PLUGINS_DIR" "$FW_DIR/$FW_APPS_RES_REL"
+    find "$PLUGINS_DIR" -maxdepth 1 -name 'all-the-apps-*.zip' ! -name "*-$PACK_TAG.zip" -delete 2>/dev/null || true
     local set zip url tmp artifacts
     while IFS= read -r set; do
         zip="$PLUGINS_DIR/all-the-apps-$set-$PACK_TAG.zip"
