@@ -5,7 +5,7 @@ set -euo pipefail
 
 FLIPPER_ROOT="${FLIPPER_ROOT:-$HOME/flipper}"
 
-FW_NAME="${FW_NAME:-knng}"
+FW_NAME="${FW_NAME:-koi}"
 PATCH_REMOTE="${PATCH_REMOTE:-https://github.com/danielknng/unleashed-firmware.git}"
 PATCH_BRANCH="${PATCH_BRANCH:-custom}"
 FORK_SCRIPT_PATH="workbench/build-firmware.sh"
