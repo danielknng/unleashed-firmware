@@ -36,6 +36,10 @@ PLUGINS_DIR="$OS_DIR/all-the-plugins"
 BUILDS_DIR="$OS_DIR/builds"
 STAGING_DIR="$OS_DIR/.staging"
 
+# Mirrors the firmware's RESOURCE_ENTRY_NAME_MAX_LENGTH; resources with a longer
+# SD-relative path fail packaging, so over-long SD files are skipped.
+RESOURCE_NAME_MAX=100
+
 FW_REPO="https://github.com/DarkFlippers/unleashed-firmware.git"
 FW_DEV_BRANCH="dev"
 FW_RELEASE_TAGS="unlshd-*"
@@ -358,6 +362,8 @@ stage_sd_entry() {
     [[ -e "$src" ]] || die "SD_CONTENT source missing: $src"
     mkdir -p "$target"
     if [[ -f "$src" ]]; then
+        (( ${#dest} + 1 + ${#src##*/} > RESOURCE_NAME_MAX )) \
+            && die "SD_CONTENT path too long (>$RESOURCE_NAME_MAX): $dest/${src##*/}"
         cp "$src" "$target/"
         return
     fi
@@ -369,8 +375,18 @@ stage_sd_entry() {
             prune+=(-path "./$dir" -prune -o)
         done
     fi
-    (cd "$src" && find . "${prune[@]}" -type f -name "${pattern:-*}" -print0 \
-        | xargs -0 cp --parents -t "$target")
+    local f rel skipped=0
+    while IFS= read -r -d '' f; do
+        rel="${f#./}"
+        if (( ${#dest} + 1 + ${#rel} > RESOURCE_NAME_MAX )); then
+            skipped=$((skipped + 1))
+            continue
+        fi
+        mkdir -p "$target/$(dirname "$rel")"
+        cp "$src/$rel" "$target/$rel"
+    done < <(cd "$src" && find . "${prune[@]}" -type f -name "${pattern:-*}" -print0)
+    ((skipped)) && echo "  skipped $skipped file(s) under $dest over the $RESOURCE_NAME_MAX-char path limit"
+    return 0
 }
 
 # Literal match so a webhook URL with any characters substitutes cleanly.
