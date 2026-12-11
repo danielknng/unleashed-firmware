@@ -31,8 +31,12 @@ Versions: `koi-097.1` (stable, on Unleashed `unlshd-097`), `koi-dev-<hash>` (nig
 
 ## Build
 
-`git clone --recursive`, then `workbench/build-firmware.sh`. See
-[workbench/README.md](/workbench/README.md).
+```
+git clone --recursive https://github.com/danielknng/unleashed-firmware
+cd unleashed-firmware
+workbench/build-firmware.sh --local.
+```
+See [workbench/README.md](/workbench/README.md).
 
 ## Credits
 
